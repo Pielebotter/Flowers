@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Lilies, written in code</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;background:#000;font-family:ui-monospace,Menlo,Consolas,monospace}
+body{position:fixed;inset:0;width:100%;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none}
+#r{opacity:.8;transition:opacity 2s}
+.done #r{opacity:.3}
+footer{position:fixed;left:0;right:0;bottom:0;padding:12px 12px calc(14px + env(safe-area-inset-bottom));text-align:center;color:#eee;opacity:0;pointer-events:none;transition:opacity 1.5s}
+.done footer{opacity:1;pointer-events:auto}
+p{margin:0 0 10px;font:italic 18px Georgia,serif;min-height:22px;text-shadow:0 0 8px #000,0 0 14px #f4a}
+button{background:none;border:0;color:#bbb;font:13px ui-monospace,Menlo,Consolas,monospace;padding:8px 14px;cursor:pointer}
+button:hover,button:focus-visible{color:#fff;text-shadow:0 0 8px #f6c}
+</style>
+</head>
+<body>
+<canvas id="r"></canvas>
+<canvas id="f" aria-label="Lilies made of code. I love you. Ek is lief vir jou. Te iubesc."></canvas>
+<footer><p id="cap"></p><button id="again">replay</button><button id="hue">change colour</button><button id="save">save picture</button></footer>
+<script>
+const rc=document.getElementById('r'),fc=document.getElementById('f'),rg=rc.getContext('2d'),g=fc.getContext('2d');
+const PI=Math.PI,R=Math.random,small=Math.min(innerWidth,innerHeight)<700;
+const LOVE=['I love you','Ek is lief vir jou','Te iubesc'];
+const TO=new URLSearchParams(location.search).get('to');
+const PAL=[ // petal hue, saturation, light, throat hue
+ [336,85,46,72],[18,95,50,50],[268,75,54,185],[205,90,48,150],[330,35,78,88]];
+let W,H,S,ox,oy,pal=0,P=[],T=[],pts=[],start=0,phase=-1,mx=0,my=0,px=-999,py=-999,hearts=[],drops=[];
+
+/* ---------- build the bouquet (virtual space, centred on 0,0) ---------- */
+function add(o){o.ch='01<>{}/*+=;♥'[R()*13|0];o.x=R()*innerWidth;o.y=-R()*innerHeight;o.vx=o.vy=0;o.e=.025+R()*.05;P.push(o)}
+function lily(cx,cy,Rr,rot,tx,ty,layer,id){
+ const nu=small?28:36,nv=small?13:17;
+ const put=(x,y,z,type,u,v,size,l)=>{
+  const y1=y*Math.cos(tx)-z*Math.sin(tx),z1=y*Math.sin(tx)+z*Math.cos(tx);
+  const x1=x*Math.cos(ty)+z1*Math.sin(ty),z2=-x*Math.sin(ty)+z1*Math.cos(ty);
+  add({bx:x1,by:y1,bz:z2,cx,cy,id,type,u,v,size,order:(l??layer)*10000+z2})};
+ for(let k=0;k<6;k++){
+  const out=k%2,a=rot+k*PI/3,L=Rr*(out?.93:1.02),wd=Rr*(out?.22:.34),ca=Math.cos(a),sa=Math.sin(a);
+  const at=(u,v)=>{
+   const w=wd*Math.pow(Math.sin(PI*Math.min(u*.94+.035,1)),.85)*(1-u*.22);
+   const lat=v*w+Math.sin(u*23+k*2)*Rr*.028*v*v, r=L*u;
+   const z=Rr*(.6*Math.sin(u*PI*.72)-.5*u*u*u)+Math.abs(v)*w*.4-(out?Rr*.06:0);
+   return [ca*r-sa*lat, sa*r+ca*lat, z]};
+  for(let i=0;i<nu;i++)for(let j=0;j<nv;j++){
+   const u=(i+R()*.7)/nu,v=(j+R()*.7)/nv*2-1,av=Math.abs(v);
+   const spot=u>.16&&u<.68&&av>.1&&av<.75&&R()<.1;
+   put(...at(u,v),spot?2:0,u,v,Rr*(spot?.043:.064));
+   if(av>.86&&R()<.55){const q=at(u,v*(1.06+R()*.22));put(q[0],q[1],q[2],1,u,v,Rr*.028)}
+  }
+ }
+ for(let k=0;k<7;k++){ // stamens
+  const a=rot+.3+k*.34-1,len=Rr*(.6+R()*.2),ex=Math.cos(a)*len,ey=Math.sin(a)*len;
+  for(let i=0;i<34;i++){const t=i/34;put(ex*t,ey*t-Math.sin(t*PI)*Rr*.09,Rr*(.35+t*.55),4,t,0,Rr*.036,layer+.5)}
+  for(let i=0;i<38;i++){const t=R()*2-1,s=(R()-.5)*Rr*.06,an=a+PI/2+(k%3-1)*.4;
+   put(ex+Math.cos(an)*t*Rr*.09-Math.sin(an)*s,ey+Math.sin(an)*t*Rr*.09+Math.cos(an)*s,Rr*.92,5,0,R(),Rr*.038,layer+.6)}
+ }
+}
+function stem(x0,y0,x1,y1,x2,y2,id){
+ for(let i=0;i<190;i++){const t=i/190,m=1-t;
+  for(let j=-1;j<2;j++)add({bx:0,by:0,bz:0,cx:m*m*x0+2*m*t*x1+t*t*x2+j*5,cy:m*m*y0+2*m*t*y1+t*t*y2,id,type:3,u:t,v:(j+1)/2,size:11,order:-20000})}
+}
+function blade(x,y,a,len,wd,type,id){ // leaf or closed bud
+ const n=small?28:38;
+ for(let i=0;i<n;i++)for(let j=0;j<13;j++){
+  const u=(i+R()*.6)/n,v=j/6-1,w=wd*Math.pow(Math.sin(PI*u),.8)*v,bend=Math.sin(u*PI)*len*.08;
+  add({bx:0,by:0,bz:0,cx:x+Math.cos(a)*len*u-Math.sin(a)*(w+bend),cy:y+Math.sin(a)*len*u+Math.cos(a)*(w+bend),id,type,u,v,size:len/n*1.9,order:type==6?-9000:-15000})}
+}
+function build(){
+ P=[];
+ const base=[10,640];
+ [[-180,-260],[210,-70],[-120,230],[110,-420]].forEach((h,i)=>stem(h[0],h[1],h[0]*.25,h[1]+260,...base,i));
+ stem(245,-470,110,-100,...base,5);stem(290,320,150,230,...base,6);
+ blade(20,520,-2.55,430,55,3,7);blade(10,460,-.55,390,48,3,8);blade(60,0,-1.95,300,38,3,9);
+ blade(235,-430,-1.3,190,40,6,5);blade(280,310,1.25,210,44,6,6);
+ lily(110,-420,190,-1.2,.6,.3,0,3);
+ lily(-180,-260,285,.25,-.3,-.45,1,0);
+ lily(210,-70,295,1.45,.35,-.55,2,1);
+ lily(-120,230,290,.95,-.55,.2,3,2);
+ P.sort((a,b)=>a.order-b.order);
+ const n=P.map((_,i)=>i).sort(()=>R()-.5);P.forEach((p,i)=>p.k=n[i]);
+}
+
+/* ---------- colour + glyph sprites ---------- */
+const cache=new Map();
+function sprite(h,s,l,ch){
+ h=(Math.round(h/8)*8+360)%360;l=Math.round(l/6)*6;
+ const key=h+','+s+','+l+ch;let c=cache.get(key);
+ if(!c){c=document.createElement('canvas');c.width=c.height=32;const x=c.getContext('2d');
+  x.fillStyle=`hsla(${h},${s}%,${l}%,.78)`;x.beginPath();x.arc(16,16,11,0,7);x.fill();
+  x.fillStyle=`hsl(${h},${s}%,${Math.min(l+22,94)}%)`;x.font='bold 27px monospace';x.textAlign='center';x.textBaseline='middle';x.fillText(ch,16,17);
+  cache.set(key,c)}
+ return c}
+function paint(){
+ const [h,s,l,t]=PAL[pal];
+ for(const p of P){const {u,v,type}=p,av=Math.abs(v);let c;
+  if(type==0){
+   if(av<.11&&u<.7)c=[t,82,60-u*25];
+   else if(u<.3&&av<.5)c=[t+(u>.2?-25:0),75,44];
+   else c=[h+u*8,s,l+(av<.24?-10:av*9)+Math.sin(v*11)*5+(u-.5)*8+(av>.74?18:0)]}
+  else if(type==1)c=[h-50,60,86];
+  else if(type==2)c=[h-8,88,22];
+  else if(type==3)c=[118+v*14,55,20+v*18+(av<.1?12:0)];
+  else if(type==4)c=[82,70,66];
+  else if(type==5)c=[24,92,40+v*24];
+  else c=[av<.4?78:h,48,42+u*22-av*8];
+  p.img=sprite(...c,p.ch)}
+}
+
+/* ---------- layout, text targets, rain ---------- */
+function resize(){
+ const d=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;
+ for(const [c,x] of [[rc,rg],[fc,g]]){c.width=W*d;c.height=H*d;x.setTransform(d,0,0,d,0,0)}
+ S=Math.min(W/1040,(H-90)/1330);ox=W/2;oy=(H-90)/2+10*S;
+ drops=Array.from({length:Math.ceil(W/16)},()=>R()*H/16);phase=-1;
+}
+function words(text){
+ const c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d');
+ let lines=[text];const w=text.split(' ');
+ if(W<H&&w.length>3)lines=[w.slice(0,3).join(' '),w.slice(3).join(' ')];
+ x.font='bold 100px Georgia';
+ const fs=Math.min(170,100*W*.88/Math.max(...lines.map(t=>x.measureText(t).width)));
+ x.font=`bold ${fs}px Georgia`;x.fillStyle='#fff';x.textAlign='center';x.textBaseline='middle';
+ lines.forEach((t,i)=>x.fillText(t,W/2,H/2+(i-(lines.length-1)/2)*fs*1.15));
+ const a=x.getImageData(0,0,W,H).data,step=Math.max(3,Math.round(fs/24)),out=[];
+ for(let j=0;j<H;j+=step)for(let i=0;i<W;i+=step)if(a[(j*W+i)*4+3]>128)out.push([i,j,step]);
+ return out}
+function rain(now){
+ rg.fillStyle='rgba(0,0,0,.11)';rg.fillRect(0,0,W,H);rg.font='14px monospace';
+ const code='01{}<>;=love.te_iubesc.lief♥';
+ drops.forEach((y,i)=>{rg.fillStyle=`hsl(${(i*7+now/40)%360},85%,55%)`;
+  rg.fillText(code[R()*code.length|0],i*16,y*16);
+  drops[i]=y*16>H&&R()>.975?0:y+.55})
+}
+
+/* ---------- animation ---------- */
+let last=0,tick=0;
+function frame(now){
+ requestAnimationFrame(frame);
+ if(now-last<15)return;last=now;
+ if(!start)start=now;
+ const t=(now-start)/1000,ph=Math.min(3,t/2.8|0),time=now/1000;
+ if(ph!=phase){phase=ph;if(ph<3)pts=words(LOVE[ph]);document.body.classList.toggle('done',ph==3)}
+ if(++tick%2)rain(now);
+ g.clearRect(0,0,W,H);
+ for(const p of P){
+  let tx,ty,d,img=p.img;
+  if(ph<3){
+   if(p.k>=pts.length)continue;
+   const q=pts[p.k];tx=q[0];ty=q[1];d=q[2]*1.7;
+   img=sprite(q[0]/W*200+ph*100+200,90,62,p.ch);
+  }else{
+   const a=Math.sin(time*.7+p.id*2)*.045,c=Math.cos(a),s=Math.sin(a);
+   const wob=Math.sin(time*.9+p.id+p.cy*.004)*12*Math.max(0,(640-p.cy)/900);
+   const breathe=1+Math.sin(time*1.3+p.id)*.015;
+   tx=ox+(p.cx+(p.bx*c-p.by*s)*breathe+wob+p.bz*mx*.22)*S;
+   ty=oy+(p.cy+(p.bx*s+p.by*c)*breathe+p.bz*my*.12)*S;
+   d=p.size*S*1.75;
+  }
+  const dx=p.x-px,dy=p.y-py,q2=dx*dx+dy*dy;
+  if(q2<4900){const m=(70-Math.sqrt(q2))*.035/(Math.sqrt(q2)+1);p.vx+=dx*m;p.vy+=dy*m}
+  p.vx*=.87;p.vy*=.87;
+  const e=ph<3?.11:p.e;
+  p.x+=(tx-p.x)*e+p.vx;p.y+=(ty-p.y)*e+p.vy;
+  g.drawImage(img,p.x-d/2,p.y-d/2,d,d);
+ }
+ if(ph==3){
+  g.fillStyle='rgba(215,200,255,.2)'; // glitch streaks
+  for(let i=0;i<45;i++){const p=P[R()*P.length|0];if(p.type==1)g.fillRect(p.x-R()*90*S*3,p.y,R()*130*S*3,1)}
+  document.getElementById('cap').textContent=(TO?'For '+TO+': ':'')+LOVE[(time/3|0)%3];
+ }
+ g.textAlign='center';
+ hearts=hearts.filter(h=>h.a>0);
+ for(const h of hearts){h.x+=h.vx;h.y+=h.vy;h.vy+=.04;h.a-=.012;
+  g.globalAlpha=Math.max(h.a,0);g.fillStyle=`hsl(${h.h},95%,70%)`;g.font=h.s+'px Georgia';g.fillText(h.t,h.x,h.y)}
+ g.globalAlpha=1;
+}
+
+/* ---------- input ---------- */
+let sx=0,sy=0,dragged=false;
+const track=e=>{px=e.clientX;py=e.clientY;mx=px/W-.5;my=py/H-.5;if(Math.hypot(px-sx,py-sy)>12)dragged=true};
+const lift=()=>{px=py=-999};
+fc.onpointerdown=e=>{if(!e.isPrimary)return;sx=e.clientX;sy=e.clientY;dragged=false;track(e)};
+fc.onpointermove=e=>{if(e.isPrimary)track(e)};
+fc.onpointercancel=fc.onpointerleave=lift;
+fc.onpointerup=e=>{
+ if(!e.isPrimary)return;
+ if(!dragged){ // a still tap skips the intro or releases hearts
+  if(phase<3)start=performance.now()-(phase+1)*2800;
+  else for(let i=0;i<18;i++)hearts.push({x:e.clientX,y:e.clientY,vx:R()*6-3,vy:-R()*4,a:1,h:R()*360,s:14+R()*16,t:i?'♥':LOVE[R()*3|0]})}
+ if(e.pointerType!='mouse')lift()};
+for(const n of ['touchmove','gesturestart','contextmenu'])document.addEventListener(n,e=>e.preventDefault(),{passive:false});
+document.getElementById('again').onclick=()=>{start=0;phase=-1;P.forEach(p=>{p.x=R()*W;p.y=-R()*H})};
+document.getElementById('hue').onclick=()=>{pal=(pal+1)%PAL.length;paint()};
+document.getElementById('save').onclick=()=>{
+ const c=document.createElement('canvas');c.width=fc.width;c.height=fc.height;const x=c.getContext('2d');
+ x.fillStyle='#000';x.fillRect(0,0,c.width,c.height);x.drawImage(rc,0,0);x.globalAlpha=1;x.drawImage(fc,0,0);
+ const a=document.createElement('a');a.download='lilies-for-you.png';a.href=c.toDataURL();a.click()};
+addEventListener('resize',resize);
+resize();build();paint();requestAnimationFrame(frame);
+</script>
+</body>
+</html>
